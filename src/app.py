@@ -1,7 +1,7 @@
 import sqlite3
 from pathlib import Path
 
-from flask import Flask
+from flask import Flask, redirect, render_template, request, url_for
 
 
 app = Flask(__name__)
@@ -9,8 +9,14 @@ app = Flask(__name__)
 DATABASE_PATH = Path(__file__).resolve().parent / "wordmate.db"
 
 
+def get_connection():
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+    return connection
+
+
 def init_db():
-    with sqlite3.connect(DATABASE_PATH) as connection:
+    with get_connection() as connection:
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS words (
@@ -24,12 +30,98 @@ def init_db():
         )
 
 
+def validate_word(form):
+    english_word = form.get("english_word", "").strip()
+    translation = form.get("translation", "").strip()
+    example_sentence = form.get("example_sentence", "").strip()
+
+    if not english_word or not translation:
+        return None, "English word and translation are required."
+
+    return {
+        "english_word": english_word,
+        "translation": translation,
+        "example_sentence": example_sentence,
+    }, None
+
+
 init_db()
 
 
 @app.route("/")
 def home():
-    return "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>WordMate</title></head><body><h1>WordMate</h1></body></html>"
+    with get_connection() as connection:
+        words = connection.execute(
+            "SELECT * FROM words ORDER BY created_at DESC, id DESC"
+        ).fetchall()
+    return render_template("index.html", words=words)
+
+
+@app.route("/add", methods=["POST"])
+def add_word():
+    word, error = validate_word(request.form)
+    if error:
+        with get_connection() as connection:
+            words = connection.execute(
+                "SELECT * FROM words ORDER BY created_at DESC, id DESC"
+            ).fetchall()
+        return render_template("index.html", words=words, error=error), 400
+
+    with get_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO words (english_word, translation, example_sentence)
+            VALUES (?, ?, ?)
+            """,
+            (word["english_word"], word["translation"], word["example_sentence"]),
+        )
+
+    return redirect(url_for("home"))
+
+
+@app.route("/edit/<int:word_id>", methods=["GET", "POST"])
+def edit_word(word_id):
+    with get_connection() as connection:
+        word = connection.execute(
+            "SELECT * FROM words WHERE id = ?", (word_id,)
+        ).fetchone()
+
+    if word is None:
+        return "Word not found", 404
+
+    if request.method == "POST":
+        updated_word, error = validate_word(request.form)
+        if error:
+            return render_template("index.html", words=[], word=word, error=error), 400
+
+        with get_connection() as connection:
+            connection.execute(
+                """
+                UPDATE words
+                SET english_word = ?, translation = ?, example_sentence = ?
+                WHERE id = ?
+                """,
+                (
+                    updated_word["english_word"],
+                    updated_word["translation"],
+                    updated_word["example_sentence"],
+                    word_id,
+                ),
+            )
+        return redirect(url_for("home"))
+
+    with get_connection() as connection:
+        words = connection.execute(
+            "SELECT * FROM words ORDER BY created_at DESC, id DESC"
+        ).fetchall()
+    return render_template("index.html", words=words, word=word)
+
+
+@app.route("/delete/<int:word_id>", methods=["GET", "POST"])
+def delete_word(word_id):
+    with get_connection() as connection:
+        connection.execute("DELETE FROM words WHERE id = ?", (word_id,))
+    return redirect(url_for("home"))
 
 
 if __name__ == "__main__":

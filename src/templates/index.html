@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WordMate</title>
+</head>
+<body>
+    <main>
+        <h1>WordMate</h1>
+
+        {% if error %}
+            <p role="alert"><strong>{{ error }}</strong></p>
+        {% endif %}
+
+        {% if word %}
+            <h2>Edit word</h2>
+            <form action="{{ url_for('edit_word', word_id=word.id) }}" method="post">
+                <label>
+                    English word:
+                    <input type="text" name="english_word" value="{{ word.english_word }}" required>
+                </label>
+                <br>
+                <label>
+                    Translation:
+                    <input type="text" name="translation" value="{{ word.translation }}" required>
+                </label>
+                <br>
+                <label>
+                    Example sentence:
+                    <textarea name="example_sentence">{{ word.example_sentence or '' }}</textarea>
+                </label>
+                <br>
+                <button type="submit">Save</button>
+                <a href="{{ url_for('home') }}">Cancel</a>
+            </form>
+        {% else %}
+            <h2>Add word</h2>
+            <form action="{{ url_for('add_word') }}" method="post">
+                <label>
+                    English word:
+                    <input type="text" name="english_word" required>
+                </label>
+                <br>
+                <label>
+                    Translation:
+                    <input type="text" name="translation" required>
+                </label>
+                <br>
+                <label>
+                    Example sentence:
+                    <textarea name="example_sentence"></textarea>
+                </label>
+                <br>
+                <button type="submit">Add</button>
+            </form>
+        {% endif %}
+
+        <h2>Words</h2>
+        {% if words %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>English word</th>
+                        <th>Translation</th>
+                        <th>Example sentence</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in words %}
+                        <tr>
+                            <td>{{ item.english_word }}</td>
+                            <td>{{ item.translation }}</td>
+                            <td>{{ item.example_sentence or '' }}</td>
+                            <td>
+                                <a href="{{ url_for('edit_word', word_id=item.id) }}">Edit</a>
+                                <form action="{{ url_for('delete_word', word_id=item.id) }}" method="post" style="display:inline">
+                                    <button type="submit">Delete</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <p>No words yet.</p>
+        {% endif %}
+    </main>
+</body>
+</html>
