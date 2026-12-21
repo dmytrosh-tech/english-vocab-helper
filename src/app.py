@@ -1,7 +1,12 @@
 import sqlite3
 from pathlib import Path
 
-from flask import Flask, redirect, render_template, request, url_for
+from flask import Flask, jsonify, redirect, render_template, request, url_for
+
+try:
+    from src.ai_service import AiServiceError, generate_word_card
+except ImportError:
+    from ai_service import AiServiceError, generate_word_card
 
 
 app = Flask(__name__)
@@ -122,6 +127,24 @@ def delete_word(word_id):
     with get_connection() as connection:
         connection.execute("DELETE FROM words WHERE id = ?", (word_id,))
     return redirect(url_for("home"))
+
+
+@app.route("/api/ai/word-assist", methods=["POST"])
+def ai_word_assist():
+    payload = request.get_json(silent=True) or {}
+    raw_word = payload.get("word") if isinstance(payload, dict) else ""
+    if not raw_word:
+        raw_word = request.form.get("english_word") or request.form.get("word") or ""
+    word = str(raw_word).strip()
+
+    if not word:
+        return jsonify({"error": "Вкажіть англійське слово."}), 400
+
+    try:
+        suggestion = generate_word_card(word)
+        return jsonify(suggestion), 200
+    except AiServiceError as exc:
+        return jsonify({"error": str(exc)}), 503
 
 
 if __name__ == "__main__":
