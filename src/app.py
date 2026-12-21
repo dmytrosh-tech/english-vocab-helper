@@ -65,7 +65,15 @@ def home():
 def add_word():
     word, error = validate_word(request.form)
     if error:
-        return render_template("index.html", words=get_all_words(), error=error), 400
+        return (
+            render_template(
+                "index.html",
+                words=get_all_words(),
+                error=error,
+                form_data=request.form,
+            ),
+            400,
+        )
 
     with get_connection() as connection:
         existing = connection.execute(
@@ -73,11 +81,15 @@ def add_word():
             (word["english_word"],),
         ).fetchone()
         if existing:
-            return render_template(
-                "index.html",
-                words=get_all_words(),
-                error="This word already exists.",
-            ), 400
+            return (
+                render_template(
+                    "index.html",
+                    words=get_all_words(),
+                    error="This word already exists.",
+                    form_data=request.form,
+                ),
+                400,
+            )
 
         connection.execute(
             """
