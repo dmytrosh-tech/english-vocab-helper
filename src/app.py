@@ -68,6 +68,18 @@ def add_word():
         return render_template("index.html", words=words, error=error), 400
 
     with get_connection() as connection:
+        existing = connection.execute(
+            "SELECT id FROM words WHERE LOWER(english_word) = LOWER(?)",
+            (word["english_word"],),
+        ).fetchone()
+        if existing:
+            words = connection.execute(
+                "SELECT * FROM words ORDER BY created_at DESC, id DESC"
+            ).fetchall()
+            return render_template(
+                "index.html", words=words, error="This word already exists."
+            ), 400
+
         connection.execute(
             """
             INSERT INTO words (english_word, translation, example_sentence)
@@ -95,6 +107,21 @@ def edit_word(word_id):
             return render_template("index.html", words=[], word=word, error=error), 400
 
         with get_connection() as connection:
+            existing = connection.execute(
+                "SELECT id FROM words WHERE LOWER(english_word) = LOWER(?) AND id != ?",
+                (updated_word["english_word"], word_id),
+            ).fetchone()
+            if existing:
+                words = connection.execute(
+                    "SELECT * FROM words ORDER BY created_at DESC, id DESC"
+                ).fetchall()
+                return render_template(
+                    "index.html",
+                    words=words,
+                    word=word,
+                    error="This word already exists.",
+                ), 400
+
             connection.execute(
                 """
                 UPDATE words
