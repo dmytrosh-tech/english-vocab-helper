@@ -39,17 +39,17 @@
             <form action="{{ url_for('add_word') }}" method="post">
                 <label>
                     English word:
-                    <input type="text" name="english_word" required>
+                    <input type="text" name="english_word" value="{{ form_data.english_word if form_data else '' }}" required>
                 </label>
                 <br>
                 <label>
                     Translation:
-                    <input type="text" name="translation" required>
+                    <input type="text" name="translation" value="{{ form_data.translation if form_data else '' }}" required>
                 </label>
                 <br>
                 <label>
                     Example sentence:
-                    <textarea name="example_sentence"></textarea>
+                    <textarea name="example_sentence">{{ form_data.example_sentence if form_data else '' }}</textarea>
                 </label>
                 <br>
                 <button type="submit">Add</button>
@@ -75,7 +75,7 @@
                             <td>{{ item.example_sentence or '' }}</td>
                             <td>
                                 <a href="{{ url_for('edit_word', word_id=item.id) }}">Edit</a>
-                                <form action="{{ url_for('delete_word', word_id=item.id) }}" method="post" style="display:inline">
+                                <form action="{{ url_for('delete_word', word_id=item.id) }}" method="post" style="display:inline" onsubmit="return confirm('Delete this word?');">
                                     <button type="submit">Delete</button>
                                 </form>
                             </td>
