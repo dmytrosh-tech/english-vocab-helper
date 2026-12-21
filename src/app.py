@@ -1,3 +1,4 @@
+import os
 import sqlite3
 from pathlib import Path
 
@@ -13,6 +14,13 @@ def get_connection():
     connection = sqlite3.connect(DATABASE_PATH)
     connection.row_factory = sqlite3.Row
     return connection
+
+
+def get_all_words():
+    with get_connection() as connection:
+        return connection.execute(
+            "SELECT * FROM words ORDER BY english_word COLLATE NOCASE ASC"
+        ).fetchall()
 
 
 def init_db():
@@ -50,22 +58,14 @@ init_db()
 
 @app.route("/")
 def home():
-    with get_connection() as connection:
-        words = connection.execute(
-            "SELECT * FROM words ORDER BY created_at DESC, id DESC"
-        ).fetchall()
-    return render_template("index.html", words=words)
+    return render_template("index.html", words=get_all_words())
 
 
 @app.route("/add", methods=["POST"])
 def add_word():
     word, error = validate_word(request.form)
     if error:
-        with get_connection() as connection:
-            words = connection.execute(
-                "SELECT * FROM words ORDER BY created_at DESC, id DESC"
-            ).fetchall()
-        return render_template("index.html", words=words, error=error), 400
+        return render_template("index.html", words=get_all_words(), error=error), 400
 
     with get_connection() as connection:
         existing = connection.execute(
@@ -73,11 +73,10 @@ def add_word():
             (word["english_word"],),
         ).fetchone()
         if existing:
-            words = connection.execute(
-                "SELECT * FROM words ORDER BY created_at DESC, id DESC"
-            ).fetchall()
             return render_template(
-                "index.html", words=words, error="This word already exists."
+                "index.html",
+                words=get_all_words(),
+                error="This word already exists.",
             ), 400
 
         connection.execute(
@@ -104,7 +103,12 @@ def edit_word(word_id):
     if request.method == "POST":
         updated_word, error = validate_word(request.form)
         if error:
-            return render_template("index.html", words=[], word=word, error=error), 400
+            return (
+                render_template(
+                    "index.html", words=get_all_words(), word=word, error=error
+                ),
+                400,
+            )
 
         with get_connection() as connection:
             existing = connection.execute(
@@ -112,15 +116,15 @@ def edit_word(word_id):
                 (updated_word["english_word"], word_id),
             ).fetchone()
             if existing:
-                words = connection.execute(
-                    "SELECT * FROM words ORDER BY created_at DESC, id DESC"
-                ).fetchall()
-                return render_template(
-                    "index.html",
-                    words=words,
-                    word=word,
-                    error="This word already exists.",
-                ), 400
+                return (
+                    render_template(
+                        "index.html",
+                        words=get_all_words(),
+                        word=word,
+                        error="This word already exists.",
+                    ),
+                    400,
+                )
 
             connection.execute(
                 """
@@ -137,19 +141,18 @@ def edit_word(word_id):
             )
         return redirect(url_for("home"))
 
-    with get_connection() as connection:
-        words = connection.execute(
-            "SELECT * FROM words ORDER BY created_at DESC, id DESC"
-        ).fetchall()
-    return render_template("index.html", words=words, word=word)
+    return render_template("index.html", words=get_all_words(), word=word)
 
 
-@app.route("/delete/<int:word_id>", methods=["GET", "POST"])
+@app.route("/delete/<int:word_id>", methods=["POST"])
 def delete_word(word_id):
     with get_connection() as connection:
-        connection.execute("DELETE FROM words WHERE id = ?", (word_id,))
+        cursor = connection.execute("DELETE FROM words WHERE id = ?", (word_id,))
+        if cursor.rowcount == 0:
+            return "Word not found", 404
     return redirect(url_for("home"))
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    debug_mode = os.environ.get("FLASK_DEBUG") == "1"
+    app.run(debug=debug_mode)
