@@ -221,4 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
-ai-tools.log 
+ai-tools.log
+
+# SQLite databases
+*.db
