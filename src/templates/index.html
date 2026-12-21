@@ -36,11 +36,14 @@
             </form>
         {% else %}
             <h2>Add word</h2>
-            <form action="{{ url_for('add_word') }}" method="post">
+            <form id="add-word-form" action="{{ url_for('add_word') }}" method="post">
                 <label>
                     English word:
                     <input type="text" name="english_word" required>
                 </label>
+                <button type="button" id="ai-fill-btn">Fill with AI</button>
+                <span id="ai-status" role="status" aria-live="polite"></span>
+                <p id="ai-pos-hint"></p>
                 <br>
                 <label>
                     Translation:
@@ -87,5 +90,61 @@
             <p>No words yet.</p>
         {% endif %}
     </main>
+
+    <script>
+        (function () {
+            const aiBtn = document.getElementById("ai-fill-btn");
+            if (!aiBtn) return;
+
+            const wordInput = document.querySelector('#add-word-form input[name="english_word"]');
+            const translationInput = document.querySelector('#add-word-form input[name="translation"]');
+            const exampleInput = document.querySelector('#add-word-form textarea[name="example_sentence"]');
+            const statusEl = document.getElementById("ai-status");
+            const posHintEl = document.getElementById("ai-pos-hint");
+
+            aiBtn.addEventListener("click", async () => {
+                const word = (wordInput?.value || "").trim();
+                if (!word) {
+                    statusEl.textContent = "Спочатку введіть англійське слово.";
+                    posHintEl.textContent = "";
+                    return;
+                }
+
+                aiBtn.disabled = true;
+                statusEl.textContent = "AI формує пропозицію (це може зайняти кілька секунд)...";
+                posHintEl.textContent = "";
+
+                try {
+                    const response = await fetch("/api/ai/word-assist", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ word })
+                    });
+
+                    const data = await response.json().catch(() => ({}));
+                    if (!response.ok) {
+                        statusEl.textContent = data.error || "AI-функція тимчасово недоступна, спробуйте пізніше.";
+                        return;
+                    }
+
+                    if (data.translation && translationInput) {
+                        translationInput.value = data.translation;
+                    }
+                    if (data.example && exampleInput) {
+                        exampleInput.value = data.example;
+                    }
+                    if (data.partOfSpeech) {
+                        posHintEl.textContent = `Частина мови (AI): ${data.partOfSpeech}`;
+                    }
+
+                    statusEl.textContent = "Готово — перевірте та за потреби відредагуйте поля перед збереженням.";
+                } catch (err) {
+                    statusEl.textContent = "AI-функція тимчасово недоступна, спробуйте пізніше.";
+                } finally {
+                    aiBtn.disabled = false;
+                }
+            });
+        })();
+    </script>
 </body>
 </html>
