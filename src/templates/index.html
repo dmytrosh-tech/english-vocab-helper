@@ -59,6 +59,29 @@
             </form>
         {% endif %}
 
+        <hr>
+
+        <section aria-labelledby="rag-heading">
+            <h2 id="rag-heading">Ask your vocabulary (RAG)</h2>
+            <form id="rag-form">
+                <label>
+                    Question:
+                    <input type="text" id="rag-question" name="question" placeholder="Наприклад: Яке слово означає 'яблуко'?" size="45" required>
+                </label>
+                <button type="submit" id="rag-ask-btn">Запитати</button>
+                <button type="button" id="rag-reindex-btn">Переіндексувати</button>
+            </form>
+            <p id="rag-status" role="status" aria-live="polite"></p>
+            <div id="rag-result" hidden>
+                <h3>Відповідь</h3>
+                <p id="rag-answer"></p>
+                <h4>Джерела</h4>
+                <ol id="rag-sources"></ol>
+            </div>
+        </section>
+
+        <hr>
+
         <h2>Words</h2>
         {% if words %}
             <table>
@@ -94,56 +117,132 @@
     <script>
         (function () {
             const aiBtn = document.getElementById("ai-fill-btn");
-            if (!aiBtn) return;
+            if (aiBtn) {
+                const wordInput = document.querySelector('#add-word-form input[name="english_word"]');
+                const translationInput = document.querySelector('#add-word-form input[name="translation"]');
+                const exampleInput = document.querySelector('#add-word-form textarea[name="example_sentence"]');
+                const statusEl = document.getElementById("ai-status");
+                const posHintEl = document.getElementById("ai-pos-hint");
 
-            const wordInput = document.querySelector('#add-word-form input[name="english_word"]');
-            const translationInput = document.querySelector('#add-word-form input[name="translation"]');
-            const exampleInput = document.querySelector('#add-word-form textarea[name="example_sentence"]');
-            const statusEl = document.getElementById("ai-status");
-            const posHintEl = document.getElementById("ai-pos-hint");
-
-            aiBtn.addEventListener("click", async () => {
-                const word = (wordInput?.value || "").trim();
-                if (!word) {
-                    statusEl.textContent = "Спочатку введіть англійське слово.";
-                    posHintEl.textContent = "";
-                    return;
-                }
-
-                aiBtn.disabled = true;
-                statusEl.textContent = "AI формує пропозицію (це може зайняти кілька секунд)...";
-                posHintEl.textContent = "";
-
-                try {
-                    const response = await fetch("/api/ai/word-assist", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ word })
-                    });
-
-                    const data = await response.json().catch(() => ({}));
-                    if (!response.ok) {
-                        statusEl.textContent = data.error || "AI-функція тимчасово недоступна, спробуйте пізніше.";
+                aiBtn.addEventListener("click", async () => {
+                    const word = (wordInput?.value || "").trim();
+                    if (!word) {
+                        statusEl.textContent = "Спочатку введіть англійське слово.";
+                        posHintEl.textContent = "";
                         return;
                     }
 
-                    if (data.translation && translationInput) {
-                        translationInput.value = data.translation;
+                    aiBtn.disabled = true;
+                    statusEl.textContent = "AI формує пропозицію (це може зайняти кілька секунд)...";
+                    posHintEl.textContent = "";
+
+                    try {
+                        const response = await fetch("/api/ai/word-assist", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ word })
+                        });
+
+                        const data = await response.json().catch(() => ({}));
+                        if (!response.ok) {
+                            statusEl.textContent = data.error || "AI-функція тимчасово недоступна, спробуйте пізніше.";
+                            return;
+                        }
+
+                        if (data.translation && translationInput) {
+                            translationInput.value = data.translation;
+                        }
+                        if (data.example && exampleInput) {
+                            exampleInput.value = data.example;
+                        }
+                        if (data.partOfSpeech) {
+                            posHintEl.textContent = `Частина мови (AI): ${data.partOfSpeech}`;
+                        }
+
+                        statusEl.textContent = "Готово — перевірте та за потреби відредагуйте поля перед збереженням.";
+                    } catch (err) {
+                        statusEl.textContent = "AI-функція тимчасово недоступна, спробуйте пізніше.";
+                    } finally {
+                        aiBtn.disabled = false;
                     }
-                    if (data.example && exampleInput) {
-                        exampleInput.value = data.example;
-                    }
-                    if (data.partOfSpeech) {
-                        posHintEl.textContent = `Частина мови (AI): ${data.partOfSpeech}`;
+                });
+            }
+
+            const ragForm = document.getElementById("rag-form");
+            const ragQuestionInput = document.getElementById("rag-question");
+            const ragAskBtn = document.getElementById("rag-ask-btn");
+            const ragReindexBtn = document.getElementById("rag-reindex-btn");
+            const ragStatus = document.getElementById("rag-status");
+            const ragResult = document.getElementById("rag-result");
+            const ragAnswer = document.getElementById("rag-answer");
+            const ragSources = document.getElementById("rag-sources");
+
+            if (ragForm) {
+                ragForm.addEventListener("submit", async (event) => {
+                    event.preventDefault();
+                    const question = (ragQuestionInput?.value || "").trim();
+                    if (!question) {
+                        ragStatus.textContent = "Введіть запитання.";
+                        return;
                     }
 
-                    statusEl.textContent = "Готово — перевірте та за потреби відредагуйте поля перед збереженням.";
-                } catch (err) {
-                    statusEl.textContent = "AI-функція тимчасово недоступна, спробуйте пізніше.";
-                } finally {
-                    aiBtn.disabled = false;
-                }
-            });
+                    ragAskBtn.disabled = true;
+                    ragStatus.textContent = "Шукаю у словнику та формую відповідь...";
+                    ragResult.hidden = true;
+                    ragAnswer.textContent = "";
+                    ragSources.innerHTML = "";
+
+                    try {
+                        const response = await fetch("/api/ai/rag", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ question })
+                        });
+                        const data = await response.json().catch(() => ({}));
+                        if (!response.ok) {
+                            ragStatus.textContent = data.error || "RAG-пошук тимчасово недоступний.";
+                            return;
+                        }
+
+                        ragAnswer.textContent = data.answer || "";
+                        const sources = Array.isArray(data.sources) ? data.sources : [];
+                        sources.forEach((src) => {
+                            const li = document.createElement("li");
+                            const dist = typeof src.distance === "number" ? src.distance.toFixed(4) : "?";
+                            li.textContent = `(id=${src.record_id}, distance=${dist}) ${src.content}`;
+                            ragSources.appendChild(li);
+                        });
+
+                        ragResult.hidden = false;
+                        ragStatus.textContent = "";
+                    } catch (err) {
+                        ragStatus.textContent = "RAG-пошук тимчасово недоступний.";
+                    } finally {
+                        ragAskBtn.disabled = false;
+                    }
+                });
+            }
+
+            if (ragReindexBtn) {
+                ragReindexBtn.addEventListener("click", async () => {
+                    ragReindexBtn.disabled = true;
+                    ragStatus.textContent = "Переіндексація словника...";
+
+                    try {
+                        const response = await fetch("/ai/reindex", { method: "POST" });
+                        const data = await response.json().catch(() => ({}));
+                        if (!response.ok) {
+                            ragStatus.textContent = data.error || "Помилка переіндексації.";
+                            return;
+                        }
+                        ragStatus.textContent = `Переіндексацію завершено. Проіндексовано записів: ${data.indexed ?? 0}.`;
+                    } catch (err) {
+                        ragStatus.textContent = "Не вдалося виконати переіндексацію.";
+                    } finally {
+                        ragReindexBtn.disabled = false;
+                    }
+                });
+            }
         })();
     </script>
 </body>
