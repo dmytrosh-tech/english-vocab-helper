@@ -4,9 +4,23 @@ from pathlib import Path
 from flask import Flask, jsonify, redirect, render_template, request, url_for
 
 try:
-    from src.ai_service import AiServiceError, generate_word_card
+    from src.ai_service import (
+        AiServiceError,
+        answer_with_rag,
+        delete_embedding,
+        generate_word_card,
+        upsert_embedding,
+    )
+    from src.agent_service import run_agent
 except ImportError:
-    from ai_service import AiServiceError, generate_word_card
+    from ai_service import (
+        AiServiceError,
+        answer_with_rag,
+        delete_embedding,
+        generate_word_card,
+        upsert_embedding,
+    )
+    from agent_service import run_agent
 
 
 app = Flask(__name__)
@@ -50,6 +64,28 @@ def validate_word(form):
     }, None
 
 
+def format_word_for_rag(english_word: str, translation: str, example_sentence: str = "") -> str:
+    text = f"Word: {english_word} | Translation: {translation}"
+    if example_sentence:
+        text += f" | Example: {example_sentence}"
+    return text
+
+
+def sync_upsert_embedding(word_id: int, english_word: str, translation: str, example_sentence: str = "") -> None:
+    try:
+        content = format_word_for_rag(english_word, translation, example_sentence)
+        upsert_embedding(word_id, content)
+    except Exception as exc:
+        app.logger.warning("RAG upsert skipped for word_id=%s: %s", word_id, exc)
+
+
+def sync_delete_embedding(word_id: int) -> None:
+    try:
+        delete_embedding(word_id)
+    except Exception as exc:
+        app.logger.warning("RAG delete skipped for word_id=%s: %s", word_id, exc)
+
+
 init_db()
 
 
@@ -73,13 +109,21 @@ def add_word():
         return render_template("index.html", words=words, error=error), 400
 
     with get_connection() as connection:
-        connection.execute(
+        cursor = connection.execute(
             """
             INSERT INTO words (english_word, translation, example_sentence)
             VALUES (?, ?, ?)
             """,
             (word["english_word"], word["translation"], word["example_sentence"]),
         )
+        new_id = cursor.lastrowid
+
+    sync_upsert_embedding(
+        new_id,
+        word["english_word"],
+        word["translation"],
+        word["example_sentence"],
+    )
 
     return redirect(url_for("home"))
 
@@ -113,6 +157,13 @@ def edit_word(word_id):
                     word_id,
                 ),
             )
+
+        sync_upsert_embedding(
+            word_id,
+            updated_word["english_word"],
+            updated_word["translation"],
+            updated_word["example_sentence"],
+        )
         return redirect(url_for("home"))
 
     with get_connection() as connection:
@@ -126,6 +177,7 @@ def edit_word(word_id):
 def delete_word(word_id):
     with get_connection() as connection:
         connection.execute("DELETE FROM words WHERE id = ?", (word_id,))
+    sync_delete_embedding(word_id)
     return redirect(url_for("home"))
 
 
@@ -145,6 +197,71 @@ def ai_word_assist():
         return jsonify(suggestion), 200
     except AiServiceError as exc:
         return jsonify({"error": str(exc)}), 503
+
+
+@app.route("/ai/reindex", methods=["POST"])
+def ai_reindex():
+    with get_connection() as connection:
+        words = connection.execute(
+            "SELECT id, english_word, translation, example_sentence FROM words ORDER BY id ASC"
+        ).fetchall()
+
+    indexed = 0
+    try:
+        for row in words:
+            content = format_word_for_rag(
+                row["english_word"],
+                row["translation"],
+                row["example_sentence"] or "",
+            )
+            upsert_embedding(row["id"], content)
+            indexed += 1
+    except AiServiceError as exc:
+        return jsonify({"error": str(exc), "indexed": indexed}), 503
+    except Exception as exc:
+        return jsonify({"error": f"Помилка переіндексації: {exc}", "indexed": indexed}), 500
+
+    return jsonify({"status": "ok", "indexed": indexed}), 200
+
+
+@app.route("/api/ai/rag", methods=["POST"])
+def ai_rag_ask():
+    payload = request.get_json(silent=True) or {}
+    raw_question = payload.get("question") if isinstance(payload, dict) else ""
+    if not raw_question:
+        raw_question = request.form.get("question") or ""
+    question = str(raw_question).strip()
+
+    if not question:
+        return jsonify({"error": "Введіть запитання для пошуку по словнику."}), 400
+
+    try:
+        result = answer_with_rag(question, top_k=3)
+        return jsonify(result), 200
+    except AiServiceError as exc:
+        return jsonify({"error": str(exc)}), 503
+    except Exception as exc:
+        return jsonify({"error": f"Помилка RAG-пошуку: {exc}"}), 500
+
+
+@app.route("/api/ai/agent", methods=["POST"])
+def ai_agent_ask():
+    payload = request.get_json(silent=True) or {}
+    raw_message = payload.get("message") if isinstance(payload, dict) else ""
+    if not raw_message:
+        raw_message = request.form.get("message") or ""
+    message = str(raw_message).strip()
+
+    if not message:
+        return jsonify({"error": "Поле 'message' обов'язкове."}), 400
+
+    try:
+        result = run_agent(message)
+        return jsonify(result), 200
+    except AiServiceError as exc:
+        return jsonify({"error": str(exc)}), 503
+    except Exception as exc:
+        return jsonify({"error": f"Помилка AI-агента: {exc}"}), 500
 
 
 if __name__ == "__main__":
