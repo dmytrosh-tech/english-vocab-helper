@@ -82,6 +82,26 @@
 
         <hr>
 
+        <section aria-labelledby="agent-heading">
+            <h2 id="agent-heading">AI Agent (WordMate)</h2>
+            <form id="agent-form">
+                <label>
+                    Command:
+                    <input type="text" id="agent-message" name="message" placeholder="Наприклад: Додай слово resilient — стійкий" size="50" required>
+                </label>
+                <button type="submit" id="agent-send-btn">Надіслати</button>
+            </form>
+            <p id="agent-status" role="status" aria-live="polite"></p>
+            <div id="agent-result" hidden>
+                <h3>Відповідь агента</h3>
+                <p id="agent-reply"></p>
+                <h4>Використані інструменти</h4>
+                <ul id="agent-tools"></ul>
+            </div>
+        </section>
+
+        <hr>
+
         <h2>Words</h2>
         {% if words %}
             <table>
@@ -240,6 +260,65 @@
                         ragStatus.textContent = "Не вдалося виконати переіндексацію.";
                     } finally {
                         ragReindexBtn.disabled = false;
+                    }
+                });
+            }
+
+            const agentForm = document.getElementById("agent-form");
+            const agentMessageInput = document.getElementById("agent-message");
+            const agentSendBtn = document.getElementById("agent-send-btn");
+            const agentStatus = document.getElementById("agent-status");
+            const agentResult = document.getElementById("agent-result");
+            const agentReply = document.getElementById("agent-reply");
+            const agentTools = document.getElementById("agent-tools");
+
+            if (agentForm) {
+                agentForm.addEventListener("submit", async (event) => {
+                    event.preventDefault();
+                    const message = (agentMessageInput?.value || "").trim();
+                    if (!message) {
+                        agentStatus.textContent = "Введіть повідомлення для агента.";
+                        return;
+                    }
+
+                    agentSendBtn.disabled = true;
+                    agentStatus.textContent = "Агент думає та виконує інструменти...";
+                    agentResult.hidden = true;
+                    agentReply.textContent = "";
+                    agentTools.innerHTML = "";
+
+                    try {
+                        const response = await fetch("/api/ai/agent", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ message })
+                        });
+                        const data = await response.json().catch(() => ({}));
+                        if (!response.ok) {
+                            agentStatus.textContent = data.error || "AI-агент тимчасово недоступний.";
+                            return;
+                        }
+
+                        agentReply.textContent = data.reply || "";
+                        const toolsUsed = Array.isArray(data.tools_used) ? data.tools_used : [];
+                        if (toolsUsed.length === 0) {
+                            const li = document.createElement("li");
+                            li.textContent = "Інструменти не викликалися.";
+                            agentTools.appendChild(li);
+                        } else {
+                            toolsUsed.forEach((tool) => {
+                                const li = document.createElement("li");
+                                li.textContent = `${tool.name}(${JSON.stringify(tool.args || {})}) → ${JSON.stringify(tool.result)}`;
+                                agentTools.appendChild(li);
+                            });
+                        }
+
+                        agentResult.hidden = false;
+                        agentStatus.textContent = "";
+                    } catch (err) {
+                        agentStatus.textContent = "AI-агент тимчасово недоступний.";
+                    } finally {
+                        agentSendBtn.disabled = false;
                     }
                 });
             }

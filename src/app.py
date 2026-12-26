@@ -11,6 +11,7 @@ try:
         generate_word_card,
         upsert_embedding,
     )
+    from src.agent_service import run_agent
 except ImportError:
     from ai_service import (
         AiServiceError,
@@ -19,6 +20,7 @@ except ImportError:
         generate_word_card,
         upsert_embedding,
     )
+    from agent_service import run_agent
 
 
 app = Flask(__name__)
@@ -240,6 +242,26 @@ def ai_rag_ask():
         return jsonify({"error": str(exc)}), 503
     except Exception as exc:
         return jsonify({"error": f"Помилка RAG-пошуку: {exc}"}), 500
+
+
+@app.route("/api/ai/agent", methods=["POST"])
+def ai_agent_ask():
+    payload = request.get_json(silent=True) or {}
+    raw_message = payload.get("message") if isinstance(payload, dict) else ""
+    if not raw_message:
+        raw_message = request.form.get("message") or ""
+    message = str(raw_message).strip()
+
+    if not message:
+        return jsonify({"error": "Поле 'message' обов'язкове."}), 400
+
+    try:
+        result = run_agent(message)
+        return jsonify(result), 200
+    except AiServiceError as exc:
+        return jsonify({"error": str(exc)}), 503
+    except Exception as exc:
+        return jsonify({"error": f"Помилка AI-агента: {exc}"}), 500
 
 
 if __name__ == "__main__":
